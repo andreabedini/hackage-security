@@ -1,35 +1,36 @@
--- | Some very simple lens definitions (to avoid further dependencies)
---
--- Intended to be double-imported
--- > import Hackage.Security.Util.Lens (Lens)
--- > import qualified Hackage.Security.Util.Lens as Lens
+{- | Some very simple lens definitions (to avoid further dependencies)
+
+Intended to be double-imported
+> import Hackage.Security.Util.Lens (Lens)
+> import qualified Hackage.Security.Util.Lens as Lens
+-}
 module Hackage.Security.Util.Lens (
     -- * Generic definitions
-    Lens
-  , Lens'
-  , Traversal
-  , Traversal'
-  , get
-  , over
-  , set
-  ) where
+    Lens,
+    Lens',
+    Traversal,
+    Traversal',
+    get,
+    over,
+    set,
+) where
 
-import Prelude
 import Control.Applicative
 import Data.Functor.Identity
+import Prelude
 
 {-------------------------------------------------------------------------------
   General definitions
 -------------------------------------------------------------------------------}
 
 -- | Polymorphic lens
-type Lens s t a b = forall f. Functor f => LensLike f s t a b
+type Lens s t a b = forall f. (Functor f) => LensLike f s t a b
 
 -- | Monomorphic lens
 type Lens' s a = Lens s s a a
 
 -- | Polymorphic traversal
-type Traversal s t a b = forall f. Applicative f => LensLike f s t a b
+type Traversal s t a b = forall f. (Applicative f) => LensLike f s t a b
 
 -- | Monomorphic traversal
 type Traversal' s a = Traversal s s a a

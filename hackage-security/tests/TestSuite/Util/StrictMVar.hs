@@ -1,15 +1,15 @@
 module TestSuite.Util.StrictMVar (
-    MVar -- opaque
-  , newMVar
-  , CC.withMVar
-  , modifyMVar
-  , modifyMVar_
-  , CC.readMVar
-  ) where
+    MVar, -- opaque
+    newMVar,
+    CC.withMVar,
+    modifyMVar,
+    modifyMVar_,
+    CC.readMVar,
+) where
 
 import Control.Concurrent (MVar)
-import Control.Exception
 import qualified Control.Concurrent as CC
+import Control.Exception
 
 newMVar :: a -> IO (MVar a)
 newMVar x = CC.newMVar =<< evaluate x

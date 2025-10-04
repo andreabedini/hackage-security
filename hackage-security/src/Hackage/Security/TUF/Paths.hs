@@ -1,42 +1,45 @@
 -- | Paths used in the TUF data structures
 module Hackage.Security.TUF.Paths (
     -- * Repository
-    RepoRoot
-  , RepoPath
-  , anchorRepoPathLocally
-  , anchorRepoPathRemotely
-    -- * Index
-  , IndexRoot
-  , IndexPath
-    -- * Cache
-  , CacheRoot
-  , CachePath
-  , anchorCachePath
-  ) where
+    RepoRoot,
+    RepoPath,
+    anchorRepoPathLocally,
+    anchorRepoPathRemotely,
 
-import Prelude
+    -- * Index
+    IndexRoot,
+    IndexPath,
+
+    -- * Cache
+    CacheRoot,
+    CachePath,
+    anchorCachePath,
+) where
+
 import Hackage.Security.Util.Path
 import Hackage.Security.Util.Pretty
+import Prelude
 
 {-------------------------------------------------------------------------------
   Repo
 -------------------------------------------------------------------------------}
 
--- | The root of the repository
---
--- Repository roots can be anchored at a remote URL or a local directory.
---
--- Note that even for remote repos 'RepoRoot' is (potentially) different from
--- 'Web' -- for a repository located at, say, @http://hackage.haskell.org@
--- they happen to coincide, but for one location at
--- @http://example.com/some/subdirectory@ they do not.
+{- | The root of the repository
+
+Repository roots can be anchored at a remote URL or a local directory.
+
+Note that even for remote repos 'RepoRoot' is (potentially) different from
+'Web' -- for a repository located at, say, @http://hackage.haskell.org@
+they happen to coincide, but for one location at
+@http://example.com/some/subdirectory@ they do not.
+-}
 data RepoRoot
 
 -- | Paths relative to the root of the repository
 type RepoPath = Path RepoRoot
 
 instance Pretty (Path RepoRoot) where
-  pretty (Path fp) = "<repo>/" ++ fp
+    pretty (Path fp) = "<repo>/" ++ fp
 
 anchorRepoPathLocally :: Path root -> RepoPath -> Path root
 anchorRepoPathLocally localRoot repoPath = localRoot </> unrootPath repoPath
@@ -63,6 +66,7 @@ instance Pretty (Path IndexRoot) where
 
 -- | The cache directory
 data CacheRoot
+
 type CachePath = Path CacheRoot
 
 instance Pretty (Path CacheRoot) where

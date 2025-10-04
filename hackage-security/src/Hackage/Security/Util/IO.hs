@@ -1,20 +1,22 @@
 {-# LANGUAGE CPP #-}
+
 module Hackage.Security.Util.IO (
     -- * Miscelleneous
-    getFileSize
-  , handleDoesNotExist
-  , WithDirLockEvent(..)
-  , withDirLock
-    -- * Debugging
-  , timedIO
-  ) where
+    getFileSize,
+    handleDoesNotExist,
+    WithDirLockEvent (..),
+    withDirLock,
 
-import Prelude
+    -- * Debugging
+    timedIO,
+) where
+
 import Control.Concurrent (threadDelay)
 import Control.Exception
 import Data.Time
 import System.IO hiding (openTempFile, withFile)
 import System.IO.Error
+import Prelude
 
 import Hackage.Security.Util.Path
 
@@ -36,39 +38,39 @@ getFileSize fp = fromInteger <$> withFile fp ReadMode hFileSize
 
 handleDoesNotExist :: IO a -> IO (Maybe a)
 handleDoesNotExist act =
-   handle aux (Just <$> act)
+    handle aux (Just <$> act)
   where
     aux e =
-      if isDoesNotExistError e
-        then return Nothing
-        else throwIO e
-
+        if isDoesNotExistError e
+            then return Nothing
+            else throwIO e
 
 data WithDirLockEvent
-  = WithDirLockEventPre    (Path Absolute)
-  | WithDirLockEventPost   (Path Absolute)
-  | WithDirLockEventUnlock (Path Absolute)
+    = WithDirLockEventPre (Path Absolute)
+    | WithDirLockEventPost (Path Absolute)
+    | WithDirLockEventUnlock (Path Absolute)
 
--- | Attempt to create a filesystem lock in the specified directory.
---
--- This will use OS-specific file locking primitives: "GHC.IO.Handle.Lock" with
--- @base-4.10" and later or a shim for @base@ versions.
---
--- Blocks if the lock is already present.
---
--- The logger callback passed as first argument is invoked before and
--- after acquiring a lock, and after unlocking.
---
--- May fallback to locking via creating a directory:
--- Given a file @/path/to@, we do this by attempting to create the directory
--- @//path/to/hackage-security-lock@, and deleting the directory again
--- afterwards. Creating a directory that already exists will throw an exception
--- on most OSs (certainly Linux, OSX and Windows) and is a reasonably common way
--- to implement a lock file.
+{- | Attempt to create a filesystem lock in the specified directory.
+
+This will use OS-specific file locking primitives: "GHC.IO.Handle.Lock" with
+@base-4.10" and later or a shim for @base@ versions.
+
+Blocks if the lock is already present.
+
+The logger callback passed as first argument is invoked before and
+after acquiring a lock, and after unlocking.
+
+May fallback to locking via creating a directory:
+Given a file @/path/to@, we do this by attempting to create the directory
+@//path/to/hackage-security-lock@, and deleting the directory again
+afterwards. Creating a directory that already exists will throw an exception
+on most OSs (certainly Linux, OSX and Windows) and is a reasonably common way
+to implement a lock file.
+-}
 withDirLock :: (WithDirLockEvent -> IO ()) -> Path Absolute -> IO a -> IO a
-withDirLock logger dir
-  = bracket takeLock (\h -> releaseLock h >> logger (WithDirLockEventUnlock lock))
-            . const
+withDirLock logger dir =
+    bracket takeLock (\h -> releaseLock h >> logger (WithDirLockEventUnlock lock))
+        . const
   where
     lock :: Path Absolute
     lock = dir </> fragment "hackage-security-lock"
@@ -80,10 +82,10 @@ withDirLock logger dir
 
     wrapLog :: IO a -> IO a
     wrapLog op = do
-      logger (WithDirLockEventPre lock)
-      h <- op
-      logger (WithDirLockEventPost lock)
-      return h
+        logger (WithDirLockEventPre lock)
+        h <- op
+        logger (WithDirLockEventPost lock)
+        return h
 
 #ifdef MIN_VERSION_lukko
     takeLock :: IO FD
@@ -157,7 +159,7 @@ timedIO :: String -> IO a -> IO a
 timedIO label act = do
     before <- getCurrentTime
     result <- act
-    after  <- getCurrentTime
+    after <- getCurrentTime
     hPutStrLn stderr $ label ++ ": " ++ show (after `diffUTCTime` before)
     hFlush stderr
     return result

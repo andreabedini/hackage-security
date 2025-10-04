@@ -1,20 +1,23 @@
 {-# LANGUAGE StaticPointers #-}
 
 module Hackage.Security.Trusted (
-    module Hackage.Security.Trusted.TCB
-    -- * Derived functions
-  , (<$$>)
-    -- ** Role verification
-  , VerifyRole(..)
-    -- ** File info verification
-  , trustedFileInfoEqual
-  ) where
+    module Hackage.Security.Trusted.TCB,
 
-import Prelude
+    -- * Derived functions
+    (<$$>),
+
+    -- ** Role verification
+    VerifyRole (..),
+
+    -- ** File info verification
+    trustedFileInfoEqual,
+) where
+
 import Data.Function (on)
 import Data.Time
 import Hackage.Security.TUF
 import Hackage.Security.Trusted.TCB hiding (DeclareTrusted)
+import Prelude
 
 {-------------------------------------------------------------------------------
   Combinators on trusted values
@@ -29,24 +32,30 @@ import Hackage.Security.Trusted.TCB hiding (DeclareTrusted)
 -------------------------------------------------------------------------------}
 
 class VerifyRole a where
-  verifyRole :: Trusted Root      -- ^ Root data
-             -> TargetPath        -- ^ Source (for error messages)
-             -> Maybe FileVersion -- ^ Previous version (if available)
-             -> Maybe UTCTime     -- ^ Time now (if checking expiry)
-             -> Signed a          -- ^ Mirrors to verify
-             -> Either VerificationError (SignaturesVerified a)
+    verifyRole ::
+        -- | Root data
+        Trusted Root ->
+        -- | Source (for error messages)
+        TargetPath ->
+        -- | Previous version (if available)
+        Maybe FileVersion ->
+        -- | Time now (if checking expiry)
+        Maybe UTCTime ->
+        -- | Mirrors to verify
+        Signed a ->
+        Either VerificationError (SignaturesVerified a)
 
 instance VerifyRole Root where
-  verifyRole = verifyRole' . (static (rootRolesRoot . rootRoles) <$$>)
+    verifyRole = verifyRole' . (static (rootRolesRoot . rootRoles) <$$>)
 
 instance VerifyRole Timestamp where
-  verifyRole = verifyRole' . (static (rootRolesTimestamp . rootRoles) <$$>)
+    verifyRole = verifyRole' . (static (rootRolesTimestamp . rootRoles) <$$>)
 
 instance VerifyRole Snapshot where
-  verifyRole = verifyRole' . (static (rootRolesSnapshot . rootRoles) <$$>)
+    verifyRole = verifyRole' . (static (rootRolesSnapshot . rootRoles) <$$>)
 
 instance VerifyRole Mirrors where
-  verifyRole = verifyRole' . (static (rootRolesMirrors . rootRoles) <$$>)
+    verifyRole = verifyRole' . (static (rootRolesMirrors . rootRoles) <$$>)
 
 {-------------------------------------------------------------------------------
   File info verification

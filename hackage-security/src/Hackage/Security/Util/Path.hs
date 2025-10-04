@@ -1,102 +1,113 @@
--- | A more type-safe version of file paths
---
--- This module is intended to replace imports of System.FilePath, and
--- additionally exports thin wrappers around common IO functions.  To facilitate
--- importing this module unqualified we also re-export some  definitions from
--- System.IO (importing both would likely lead to name clashes).
---
--- Note that his module does not import any other modules from Hackage.Security;
--- everywhere else we use Path instead of FilePath directly.
+{- | A more type-safe version of file paths
+
+This module is intended to replace imports of System.FilePath, and
+additionally exports thin wrappers around common IO functions.  To facilitate
+importing this module unqualified we also re-export some  definitions from
+System.IO (importing both would likely lead to name clashes).
+
+Note that his module does not import any other modules from Hackage.Security;
+everywhere else we use Path instead of FilePath directly.
+-}
 module Hackage.Security.Util.Path (
     -- * Paths
-    Path(..)
-  , castRoot
-    -- * FilePath-like operations on paths with arbitrary roots
-  , takeDirectory
-  , takeFileName
-  , (<.>)
-  , splitExtension
-  , takeExtension
-    -- * Unrooted paths
-  , Unrooted
-  , (</>)
-  , rootPath
-  , unrootPath
-  , toUnrootedFilePath
-  , fromUnrootedFilePath
-  , fragment
-  , joinFragments
-  , splitFragments
-  , isPathPrefixOf
-    -- * File-system paths
-  , Relative
-  , Absolute
-  , HomeDir
-  , FsRoot(..)
-  , FsPath(..)
-    -- ** Conversions
-  , toFilePath
-  , fromFilePath
-  , makeAbsolute
-  , fromAbsoluteFilePath
-    -- ** Wrappers around System.IO
-  , withFile
-  , openTempFile'
-    -- ** Wrappers around Data.ByteString
-  , readLazyByteString
-  , readStrictByteString
-  , writeLazyByteString
-  , writeStrictByteString
-    -- ** Wrappers around System.Directory
-  , copyFile
-  , createDirectory
-  , createDirectoryIfMissing
-  , removeDirectory
-  , doesFileExist
-  , doesDirectoryExist
-  , getModificationTime
-  , removeFile
-  , getTemporaryDirectory
-  , getDirectoryContents
-  , getRecursiveContents
-  , renameFile
-  , getCurrentDirectory
-    -- * Wrappers around Codec.Archive.Tar
-  , Tar
-  , tarIndexLookup
-  , tarAppend
-    -- * Wrappers around Network.URI
-  , Web
-  , toURIPath
-  , fromURIPath
-  , uriPath
-  , modifyUriPath
-    -- * Re-exports
-  , IOMode(..)
-  , BufferMode(..)
-  , Handle
-  , SeekMode(..)
-  , IO.hSetBuffering
-  , IO.hClose
-  , IO.hFileSize
-  , IO.hSeek
-  ) where
+    Path (..),
+    castRoot,
 
-import Prelude
-import Control.Monad
-import Data.List (isPrefixOf)
-import System.IO (IOMode(..), BufferMode(..), Handle, SeekMode(..))
-import System.IO.Unsafe (unsafeInterleaveIO)
-import Data.Time (UTCTime)
-import qualified Data.ByteString         as BS
-import qualified Data.ByteString.Lazy    as BS.L
-import qualified System.FilePath         as FP.Native
-import qualified System.FilePath.Posix   as FP.Posix
-import qualified System.IO               as IO
-import qualified System.Directory        as Dir
-import qualified Codec.Archive.Tar       as Tar
+    -- * FilePath-like operations on paths with arbitrary roots
+    takeDirectory,
+    takeFileName,
+    (<.>),
+    splitExtension,
+    takeExtension,
+
+    -- * Unrooted paths
+    Unrooted,
+    (</>),
+    rootPath,
+    unrootPath,
+    toUnrootedFilePath,
+    fromUnrootedFilePath,
+    fragment,
+    joinFragments,
+    splitFragments,
+    isPathPrefixOf,
+
+    -- * File-system paths
+    Relative,
+    Absolute,
+    HomeDir,
+    FsRoot (..),
+    FsPath (..),
+
+    -- ** Conversions
+    toFilePath,
+    fromFilePath,
+    makeAbsolute,
+    fromAbsoluteFilePath,
+
+    -- ** Wrappers around System.IO
+    withFile,
+    openTempFile',
+
+    -- ** Wrappers around Data.ByteString
+    readLazyByteString,
+    readStrictByteString,
+    writeLazyByteString,
+    writeStrictByteString,
+
+    -- ** Wrappers around System.Directory
+    copyFile,
+    createDirectory,
+    createDirectoryIfMissing,
+    removeDirectory,
+    doesFileExist,
+    doesDirectoryExist,
+    getModificationTime,
+    removeFile,
+    getTemporaryDirectory,
+    getDirectoryContents,
+    getRecursiveContents,
+    renameFile,
+    getCurrentDirectory,
+
+    -- * Wrappers around Codec.Archive.Tar
+    Tar,
+    tarIndexLookup,
+    tarAppend,
+
+    -- * Wrappers around Network.URI
+    Web,
+    toURIPath,
+    fromURIPath,
+    uriPath,
+    modifyUriPath,
+
+    -- * Re-exports
+    IOMode (..),
+    BufferMode (..),
+    Handle,
+    SeekMode (..),
+    IO.hSetBuffering,
+    IO.hClose,
+    IO.hFileSize,
+    IO.hSeek,
+) where
+
+import qualified Codec.Archive.Tar as Tar
 import qualified Codec.Archive.Tar.Index as TarIndex
-import qualified Network.URI             as URI
+import Control.Monad
+import qualified Data.ByteString as BS
+import qualified Data.ByteString.Lazy as BS.L
+import Data.List (isPrefixOf)
+import Data.Time (UTCTime)
+import qualified Network.URI as URI
+import qualified System.Directory as Dir
+import qualified System.FilePath as FP.Native
+import qualified System.FilePath.Posix as FP.Posix
+import System.IO (BufferMode (..), Handle, IOMode (..), SeekMode (..))
+import qualified System.IO as IO
+import System.IO.Unsafe (unsafeInterleaveIO)
+import Prelude
 
 import Hackage.Security.Util.Pretty
 
@@ -104,18 +115,19 @@ import Hackage.Security.Util.Pretty
   Paths
 -------------------------------------------------------------------------------}
 
--- | Paths
---
--- A 'Path' is simply a 'FilePath' with a type-level tag indicating where this
--- path is rooted (relative to the current directory, absolute path, relative to
--- a web domain, whatever). Most operations on 'Path' are just lifted versions
--- of the operations on the underlying 'FilePath'. The tag however allows us to
--- give a lot of operations a more meaningful type. For instance, it does not
--- make sense to append two absolute paths together; instead, we can only append
--- an unrooted path to another path. It also means we avoid bugs where we use
--- one kind of path where we expect another.
+{- | Paths
+
+A 'Path' is simply a 'FilePath' with a type-level tag indicating where this
+path is rooted (relative to the current directory, absolute path, relative to
+a web domain, whatever). Most operations on 'Path' are just lifted versions
+of the operations on the underlying 'FilePath'. The tag however allows us to
+give a lot of operations a more meaningful type. For instance, it does not
+make sense to append two absolute paths together; instead, we can only append
+an unrooted path to another path. It also means we avoid bugs where we use
+one kind of path where we expect another.
+-}
 newtype Path a = Path FilePath -- always a Posix style path internally
-  deriving (Show, Eq, Ord)
+    deriving (Show, Eq, Ord)
 
 mkPathNative :: FilePath -> Path a
 mkPathNative = Path . FP.Posix.joinPath . FP.Native.splitDirectories
@@ -129,9 +141,10 @@ mkPathPosix = Path
 unPathPosix :: Path a -> FilePath
 unPathPosix (Path fp) = fp
 
--- | Reinterpret the root of a path
---
--- This literally just changes the type-level tag; use with caution!
+{- | Reinterpret the root of a path
+
+This literally just changes the type-level tag; use with caution!
+-}
 castRoot :: Path root -> Path root'
 castRoot (Path fp) = Path fp
 
@@ -160,40 +173,43 @@ takeExtension (Path fp) = FP.Posix.takeExtension fp
   Unrooted paths
 -------------------------------------------------------------------------------}
 
--- | Type-level tag for unrooted paths
---
--- Unrooted paths need a root before they can be interpreted.
+{- | Type-level tag for unrooted paths
+
+Unrooted paths need a root before they can be interpreted.
+-}
 data Unrooted
 
 instance Pretty (Path Unrooted) where
-  pretty (Path fp) = fp
+    pretty (Path fp) = fp
 
 (</>) :: Path a -> Path Unrooted -> Path a
 (</>) = liftFP2 (FP.Posix.</>)
 
--- | Reinterpret an unrooted path
---
--- This is an alias for 'castRoot'; see comments there.
+{- | Reinterpret an unrooted path
+
+This is an alias for 'castRoot'; see comments there.
+-}
 rootPath :: Path Unrooted -> Path root
 rootPath (Path fp) = Path fp
 
--- | Forget a path's root
---
--- This is an alias for 'castRoot'; see comments there.
+{- | Forget a path's root
+
+This is an alias for 'castRoot'; see comments there.
+-}
 unrootPath :: Path root -> Path Unrooted
 unrootPath (Path fp) = Path fp
 
--- | Convert a relative\/unrooted Path to a FilePath (using POSIX style
--- directory separators).
---
--- See also 'toAbsoluteFilePath'
---
+{- | Convert a relative\/unrooted Path to a FilePath (using POSIX style
+directory separators).
+
+See also 'toAbsoluteFilePath'
+-}
 toUnrootedFilePath :: Path Unrooted -> FilePath
 toUnrootedFilePath = unPathPosix
 
--- | Convert from a relative\/unrooted FilePath (using POSIX style directory
--- separators).
---
+{- | Convert from a relative\/unrooted FilePath (using POSIX style directory
+separators).
+-}
 fromUnrootedFilePath :: FilePath -> Path Unrooted
 fromUnrootedFilePath = mkPathPosix
 
@@ -219,19 +235,18 @@ data Absolute
 data HomeDir
 
 instance Pretty (Path Absolute) where
-  pretty (Path fp) = fp
+    pretty (Path fp) = fp
 
 instance Pretty (Path Relative) where
-  pretty (Path fp) = "./" ++ fp
+    pretty (Path fp) = "./" ++ fp
 
 instance Pretty (Path HomeDir) where
-  pretty (Path fp) = "~/" ++ fp
+    pretty (Path fp) = "~/" ++ fp
 
 -- | A file system root can be interpreted as an (absolute) FilePath
 class FsRoot root where
-  -- | Convert a Path to an absolute FilePath (using native style directory separators).
-  --
-  toAbsoluteFilePath :: Path root -> IO FilePath
+    -- | Convert a Path to an absolute FilePath (using native style directory separators).
+    toAbsoluteFilePath :: Path root -> IO FilePath
 
 instance FsRoot Relative where
     toAbsoluteFilePath p = Dir.makeAbsolute (unPathNative p)
@@ -241,13 +256,14 @@ instance FsRoot Absolute where
 
 instance FsRoot HomeDir where
     toAbsoluteFilePath p = do
-      home <- Dir.getHomeDirectory
-      return $ home FP.Native.</> unPathNative p
+        home <- Dir.getHomeDirectory
+        return $ home FP.Native.</> unPathNative p
 
--- | Abstract over a file system root
---
--- see 'fromFilePath'
-data FsPath = forall root. FsRoot root => FsPath (Path root)
+{- | Abstract over a file system root
+
+see 'fromFilePath'
+-}
+data FsPath = forall root. (FsRoot root) => FsPath (Path root)
 
 {-------------------------------------------------------------------------------
   Conversions
@@ -258,16 +274,16 @@ toFilePath = unPathNative
 
 fromFilePath :: FilePath -> FsPath
 fromFilePath fp
-    | FP.Native.isAbsolute fp = FsPath (mkPathNative fp  :: Path Absolute)
-    | Just fp' <- atHome fp   = FsPath (mkPathNative fp' :: Path HomeDir)
-    | otherwise               = FsPath (mkPathNative fp  :: Path Relative)
+    | FP.Native.isAbsolute fp = FsPath (mkPathNative fp :: Path Absolute)
+    | Just fp' <- atHome fp = FsPath (mkPathNative fp' :: Path HomeDir)
+    | otherwise = FsPath (mkPathNative fp :: Path Relative)
   where
     -- TODO: I don't know if there a standard way that Windows users refer to
     -- their home directory. For now, we'll only interpret '~'. Everybody else
     -- can specify an absolute path if this doesn't work.
     atHome :: FilePath -> Maybe FilePath
     atHome "~" = Just ""
-    atHome ('~':sep:fp') | FP.Native.isPathSeparator sep = Just fp'
+    atHome ('~' : sep : fp') | FP.Native.isPathSeparator sep = Just fp'
     atHome _otherwise = Nothing
 
 makeAbsolute :: FsPath -> IO (Path Absolute)
@@ -275,23 +291,24 @@ makeAbsolute (FsPath p) = mkPathNative <$> toAbsoluteFilePath p
 
 fromAbsoluteFilePath :: FilePath -> Path Absolute
 fromAbsoluteFilePath fp
-  | FP.Native.isAbsolute fp = mkPathNative fp
-  | otherwise               = error ("fromAbsoluteFilePath: not an absolute path: " ++ fp)
+    | FP.Native.isAbsolute fp = mkPathNative fp
+    | otherwise = error ("fromAbsoluteFilePath: not an absolute path: " ++ fp)
 
 {-------------------------------------------------------------------------------
   Wrappers around System.IO
 -------------------------------------------------------------------------------}
 
 -- | Wrapper around 'withFile'
-withFile :: FsRoot root => Path root -> IOMode -> (Handle -> IO r) -> IO r
+withFile :: (FsRoot root) => Path root -> IOMode -> (Handle -> IO r) -> IO r
 withFile path mode callback = do
     filePath <- toAbsoluteFilePath path
     IO.withFile filePath mode callback
 
--- | Wrapper around 'openBinaryTempFileWithDefaultPermissions'
---
--- NOTE: The caller is responsible for cleaning up the temporary file.
-openTempFile' :: FsRoot root => Path root -> String -> IO (Path Absolute, Handle)
+{- | Wrapper around 'openBinaryTempFileWithDefaultPermissions'
+
+NOTE: The caller is responsible for cleaning up the temporary file.
+-}
+openTempFile' :: (FsRoot root) => Path root -> String -> IO (Path Absolute, Handle)
 openTempFile' path template = do
     filePath <- toAbsoluteFilePath path
     (tempFilePath, h) <- IO.openBinaryTempFileWithDefaultPermissions filePath template
@@ -301,22 +318,22 @@ openTempFile' path template = do
   Wrappers around Data.ByteString.*
 -------------------------------------------------------------------------------}
 
-readLazyByteString :: FsRoot root => Path root -> IO BS.L.ByteString
+readLazyByteString :: (FsRoot root) => Path root -> IO BS.L.ByteString
 readLazyByteString path = do
     filePath <- toAbsoluteFilePath path
     BS.L.readFile filePath
 
-readStrictByteString :: FsRoot root => Path root -> IO BS.ByteString
+readStrictByteString :: (FsRoot root) => Path root -> IO BS.ByteString
 readStrictByteString path = do
     filePath <- toAbsoluteFilePath path
     BS.readFile filePath
 
-writeLazyByteString :: FsRoot root => Path root -> BS.L.ByteString -> IO ()
+writeLazyByteString :: (FsRoot root) => Path root -> BS.L.ByteString -> IO ()
 writeLazyByteString path bs = do
     filePath <- toAbsoluteFilePath path
     BS.L.writeFile filePath bs
 
-writeStrictByteString :: FsRoot root => Path root -> BS.ByteString -> IO ()
+writeStrictByteString :: (FsRoot root) => Path root -> BS.ByteString -> IO ()
 writeStrictByteString path bs = do
     filePath <- toAbsoluteFilePath path
     BS.writeFile filePath bs
@@ -331,33 +348,33 @@ copyFile src dst = do
     dst' <- toAbsoluteFilePath dst
     Dir.copyFile src' dst'
 
-createDirectory :: FsRoot root => Path root -> IO ()
+createDirectory :: (FsRoot root) => Path root -> IO ()
 createDirectory path = Dir.createDirectory =<< toAbsoluteFilePath path
 
-createDirectoryIfMissing :: FsRoot root => Bool -> Path root -> IO ()
+createDirectoryIfMissing :: (FsRoot root) => Bool -> Path root -> IO ()
 createDirectoryIfMissing createParents path = do
     filePath <- toAbsoluteFilePath path
     Dir.createDirectoryIfMissing createParents filePath
 
-removeDirectory :: FsRoot root => Path root -> IO ()
+removeDirectory :: (FsRoot root) => Path root -> IO ()
 removeDirectory path = Dir.removeDirectory =<< toAbsoluteFilePath path
 
-doesFileExist :: FsRoot root => Path root -> IO Bool
+doesFileExist :: (FsRoot root) => Path root -> IO Bool
 doesFileExist path = do
     filePath <- toAbsoluteFilePath path
     Dir.doesFileExist filePath
 
-doesDirectoryExist :: FsRoot root => Path root -> IO Bool
+doesDirectoryExist :: (FsRoot root) => Path root -> IO Bool
 doesDirectoryExist path = do
     filePath <- toAbsoluteFilePath path
     Dir.doesDirectoryExist filePath
 
-getModificationTime :: FsRoot root => Path root -> IO UTCTime
+getModificationTime :: (FsRoot root) => Path root -> IO UTCTime
 getModificationTime path = do
     filePath <- toAbsoluteFilePath path
     Dir.getModificationTime filePath
 
-removeFile :: FsRoot root => Path root -> IO ()
+removeFile :: (FsRoot root) => Path root -> IO ()
 removeFile path = do
     filePath <- toAbsoluteFilePath path
     Dir.removeFile filePath
@@ -365,10 +382,11 @@ removeFile path = do
 getTemporaryDirectory :: IO (Path Absolute)
 getTemporaryDirectory = fromAbsoluteFilePath <$> Dir.getTemporaryDirectory
 
--- | Return the immediate children of a directory
---
--- Filters out @"."@ and @".."@.
-getDirectoryContents :: FsRoot root => Path root -> IO [Path Unrooted]
+{- | Return the immediate children of a directory
+
+Filters out @"."@ and @".."@.
+-}
+getDirectoryContents :: (FsRoot root) => Path root -> IO [Path Unrooted]
 getDirectoryContents path = do
     filePath <- toAbsoluteFilePath path
     fragments <$> Dir.getDirectoryContents filePath
@@ -377,35 +395,40 @@ getDirectoryContents path = do
     fragments = map fragment . filter (not . skip)
 
     skip :: String -> Bool
-    skip "."  = True
+    skip "." = True
     skip ".." = True
-    skip _    = False
+    skip _ = False
 
--- | Recursive traverse a directory structure
---
--- Returns a set of paths relative to the directory specified. The list is
--- lazily constructed, so that directories are only read when required.
--- (This is also essential to ensure that this function does not build the
--- entire result in memory before returning, potentially running out of heap.)
-getRecursiveContents :: FsRoot root => Path root -> IO [Path Unrooted]
+{- | Recursive traverse a directory structure
+
+Returns a set of paths relative to the directory specified. The list is
+lazily constructed, so that directories are only read when required.
+(This is also essential to ensure that this function does not build the
+entire result in memory before returning, potentially running out of heap.)
+-}
+getRecursiveContents :: (FsRoot root) => Path root -> IO [Path Unrooted]
 getRecursiveContents root = go emptyPath
   where
     go :: Path Unrooted -> IO [Path Unrooted]
     go subdir = unsafeInterleaveIO $ do
-      entries <- getDirectoryContents (root </> subdir)
-      liftM concat $ forM entries $ \entry -> do
-        let path = subdir </> entry
-        isDirectory <- doesDirectoryExist (root </> path)
-        if isDirectory then go path
-                       else return [path]
+        entries <- getDirectoryContents (root </> subdir)
+        liftM concat $ forM entries $ \entry -> do
+            let path = subdir </> entry
+            isDirectory <- doesDirectoryExist (root </> path)
+            if isDirectory
+                then go path
+                else return [path]
 
     emptyPath :: Path Unrooted
     emptyPath = joinFragments []
 
-renameFile :: (FsRoot root, FsRoot root')
-           => Path root  -- ^ Old
-           -> Path root' -- ^ New
-           -> IO ()
+renameFile ::
+    (FsRoot root, FsRoot root') =>
+    -- | Old
+    Path root ->
+    -- | New
+    Path root' ->
+    IO ()
 renameFile old new = do
     old' <- toAbsoluteFilePath old
     new' <- toAbsoluteFilePath new
@@ -423,7 +446,7 @@ getCurrentDirectory = do
 data Tar
 
 instance Pretty (Path Tar) where
-  pretty (Path fp) = "<tarball>/" ++ fp
+    pretty (Path fp) = "<tarball>/" ++ fp
 
 tarIndexLookup :: TarIndex.TarIndex -> Path Tar -> Maybe TarIndex.TarIndexEntry
 tarIndexLookup index path = TarIndex.lookup index path'
@@ -431,11 +454,15 @@ tarIndexLookup index path = TarIndex.lookup index path'
     path' :: FilePath
     path' = toUnrootedFilePath $ unrootPath path
 
-tarAppend :: (FsRoot root, FsRoot root')
-          => Path root   -- ^ Path of the @.tar@ file
-          -> Path root'  -- ^ Base directory
-          -> [Path Tar]  -- ^ Files to add, relative to the base dir
-          -> IO ()
+tarAppend ::
+    (FsRoot root, FsRoot root') =>
+    -- | Path of the @.tar@ file
+    Path root ->
+    -- | Base directory
+    Path root' ->
+    -- | Files to add, relative to the base dir
+    [Path Tar] ->
+    IO ()
 tarAppend tarFile baseDir contents = do
     tarFile' <- toAbsoluteFilePath tarFile
     baseDir' <- toAbsoluteFilePath baseDir
@@ -460,7 +487,7 @@ uriPath :: URI.URI -> Path Web
 uriPath = toURIPath . URI.uriPath
 
 modifyUriPath :: URI.URI -> (Path Web -> Path Web) -> URI.URI
-modifyUriPath uri f = uri { URI.uriPath = f' (URI.uriPath uri) }
+modifyUriPath uri f = uri{URI.uriPath = f' (URI.uriPath uri)}
   where
     f' :: FilePath -> FilePath
     f' = fromURIPath . f . toURIPath
