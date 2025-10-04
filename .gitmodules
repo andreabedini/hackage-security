@@ -1,0 +1,9 @@
+[submodule "other/go-tuf"]
+	path = other/go-tuf
+	url = https://github.com/theupdateframework/go-tuf
+[submodule "other/tuf-on-ci"]
+	path = other/tuf-on-ci
+	url = https://github.com/theupdateframework/tuf-on-ci
+[submodule "other/tough"]
+	path = other/tough
+	url = https://github.com/awslabs/tough
