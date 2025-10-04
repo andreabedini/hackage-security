@@ -7,3 +7,6 @@
 [submodule "other/tough"]
 	path = other/tough
 	url = https://github.com/awslabs/tough
+[submodule "other/specification"]
+	path = other/specification
+	url = https://github.com/theupdateframework/specification
