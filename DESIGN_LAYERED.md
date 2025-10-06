@@ -471,23 +471,276 @@ checkAndUpdateTimestamp client = do
 ### Phase 2: Extract Trusted Layer
 **Goal**: Separate verification from everything else
 
+**Challenge**: Phase 2 is significantly more complex than Phase 1 because verification is deeply integrated with JSON parsing, KeyEnv management, and the I/O layer. This phase requires breaking down into smaller sub-phases.
+
+#### Phase 2a: Extract JSON Parsing Utilities
+**Goal**: Make JSON parsing usable without Repository/IO context
+
 **Steps**:
-1. Create `Hackage.Security.Client.Trusted` module
-2. Define `TrustedMetadata` state type
-3. Implement `updateRoot`, `updateTimestamp`, etc.
-4. Extract verification logic from current code
-5. Keep `Trusted` type but simplify its usage
-6. Make verification pure (no IO)
+1. Create helper functions in `Hackage.Security.JSON` for parsing with explicit KeyEnv
+2. Add parsing functions that work with `Either DeserializationError` instead of monadic contexts
+3. Separate KeyEnv extraction from JSON parsing
+4. Create pure versions of `parseJSON_Keys_Layout` and `parseJSON_Keys_NoLayout`
+
+**Changes**:
+- Modified: `Hackage.Security.JSON`
+- Add: `parseWithKeys :: KeyEnv -> RepoLayout -> ByteString -> Either DeserializationError (Signed a)`
+- No breaking changes (add alongside existing functions)
+
+**Testing**:
+- Test parsing with explicit KeyEnv
+- Test error handling for malformed JSON
+- Ensure existing code still works
+
+**Estimated effort**: 3-5 days
+
+---
+
+#### Phase 2b: Define TrustedMetadata State Type
+**Goal**: Create the core state type for tracking verified metadata
+
+**Steps**:
+1. Create `Hackage.Security.Client.Trusted.Types` module
+2. Define `TrustedMetadata` record type
+3. Define `newTrustedMetadata` bootstrap function
+4. Add query functions: `getTargetInfo`, `needsRootUpdate`, `needsSnapshotUpdate`
+5. Add helper functions for accessing trusted metadata
+
+**Key Types**:
+```haskell
+module Hackage.Security.Client.Trusted.Types where
+
+-- Core state type
+data TrustedMetadata = TrustedMetadata {
+    trustedRoot :: Trusted Root
+  , trustedTimestamp :: Maybe (Trusted Timestamp)
+  , trustedSnapshot :: Maybe (Trusted Snapshot)
+  , trustedTargets :: Map TargetPath (Trusted Targets)
+  , trustedRefTime :: Maybe UTCTime
+  , trustedRepoLayout :: RepoLayout
+  }
+
+-- Bootstrap from trusted root
+newTrustedMetadata :: RepoLayout -> Maybe UTCTime -> Signed Root
+                   -> Either VerificationError TrustedMetadata
+
+-- Query functions
+getTargetInfo :: TargetPath -> TrustedMetadata -> Maybe (Trusted FileInfo)
+needsRootUpdate :: FileInfo -> TrustedMetadata -> Bool
+needsSnapshotUpdate :: FileInfo -> TrustedMetadata -> Bool
+getCurrentRoot :: TrustedMetadata -> Trusted Root
+getCurrentSnapshot :: TrustedMetadata -> Maybe (Trusted Snapshot)
+```
+
+**Changes**:
+- New module: `Hackage.Security.Client.Trusted.Types`
+- Pure data types only, no verification logic yet
+- No dependencies on existing Client code
+
+**Testing**:
+- Test state construction
+- Test query functions
+- Test bootstrap process
+- Property: bootstrap always succeeds with valid root
+
+**Estimated effort**: 2-3 days
+
+---
+
+#### Phase 2c: Extract Pure Verification Functions
+**Goal**: Create pure verification functions that work with TrustedMetadata
+
+**Steps**:
+1. Create `Hackage.Security.Client.Trusted.Verify` module
+2. Extract signature verification logic from `Hackage.Security.Trusted.TCB`
+3. Implement `verifyRoot`, `verifyTimestamp`, `verifySnapshot`, `verifyTargets`
+4. Each function takes `ByteString` and returns `Either VerificationError a`
+5. Use existing `verifyRole'` and `VerifyRole` typeclass
+6. Handle version checking, expiration, and signature verification
+
+**Key Functions**:
+```haskell
+module Hackage.Security.Client.Trusted.Verify where
+
+-- Verify and parse metadata from raw bytes
+verifyRoot :: TrustedMetadata -> ByteString
+           -> Either VerificationError (SignaturesVerified Root)
+
+verifyTimestamp :: TrustedMetadata -> ByteString
+                -> Either VerificationError (SignaturesVerified Timestamp)
+
+verifySnapshot :: TrustedMetadata -> ByteString
+               -> Either VerificationError (SignaturesVerified Snapshot)
+
+verifyTargets :: TrustedMetadata -> TargetPath -> ByteString
+              -> Either VerificationError (SignaturesVerified Targets)
+
+-- Lower-level: verify against specific role spec
+verifyWithRoleSpec :: HasHeader a
+                   => RoleSpec a -> TargetPath -> Maybe FileVersion
+                   -> Maybe UTCTime -> Signed a
+                   -> Either VerificationError (SignaturesVerified a)
+```
+
+**Changes**:
+- New module: `Hackage.Security.Client.Trusted.Verify`
+- Extract logic from current `Hackage.Security.Trusted`
+- No breaking changes to existing API
+
+**Testing**:
+- Test each verification function independently
+- Test signature verification
+- Test version checking
+- Test expiration checking
+- Property: verified metadata has valid signatures
+- Property: version must increase or stay same
+
+**Estimated effort**: 5-7 days
+
+---
+
+#### Phase 2d: Implement Update Functions
+**Goal**: Create state update functions that combine parsing and verification
+
+**Steps**:
+1. Create `Hackage.Security.Client.Trusted` main module
+2. Implement `updateRoot`, `updateTimestamp`, `updateSnapshot`, `updateTargets`
+3. Each function takes `ByteString` and `TrustedMetadata`, returns new state
+4. Combine Phase 2a parsing + Phase 2c verification + Phase 2b state updates
+5. Handle root rotation (verify with both old and new keys)
+6. Handle file info verification (hash checking)
+
+**Key Functions**:
+```haskell
+module Hackage.Security.Client.Trusted where
+
+-- Update operations (parse + verify + update state)
+updateRoot :: ByteString -> TrustedMetadata
+           -> Either VerificationError TrustedMetadata
+
+updateTimestamp :: ByteString -> TrustedMetadata
+                -> Either VerificationError TrustedMetadata
+
+updateSnapshot :: ByteString -> TrustedMetadata
+               -> Either VerificationError TrustedMetadata
+
+updateTargets :: TargetPath -> ByteString -> TrustedMetadata
+              -> Either VerificationError TrustedMetadata
+
+-- Verify file info matches what's in trusted metadata
+verifyFileInfo :: Trusted FileInfo -> ByteString -> Bool
+
+-- Re-export query functions from .Types
+module Hackage.Security.Client.Trusted (
+    TrustedMetadata(..)
+  , newTrustedMetadata
+  , updateRoot
+  , updateTimestamp
+  , updateSnapshot
+  , updateTargets
+  , getTargetInfo
+  , needsRootUpdate
+  , needsSnapshotUpdate
+  ) where
+```
+
+**Implementation Notes**:
+1. Root update requires special handling:
+   - Verify with OLD root keys (cross-signature)
+   - Verify with NEW root keys (self-signature)
+   - Update trusted root in state
+
+2. Timestamp update:
+   - Parse with current root's keys
+   - Verify signatures
+   - Check version >= previous version (if exists)
+   - Check not expired
+
+3. Snapshot update:
+   - Must have timestamp first
+   - Parse with current root's keys
+   - Verify file info matches timestamp's snapshot info
+   - Update state
+
+4. Targets update:
+   - Must have snapshot first
+   - May be delegated role (need delegation verification)
+   - Parse and verify
+   - Update state
 
 **Changes**:
 - New module: `Hackage.Security.Client.Trusted`
-- Internal refactoring only
-- Old API still works
+- Combines all Phase 2 sub-modules
+- No breaking changes (new API alongside existing)
 
 **Testing**:
-- Test verification logic in isolation
-- Property tests for security invariants
-- Test state transitions
+- Test complete update workflows
+- Test root rotation
+- Test error cases (expired, wrong version, bad signature)
+- Test file info verification
+- Integration tests with real metadata
+- Property: state transitions preserve security invariants
+
+**Estimated effort**: 7-10 days
+
+---
+
+#### Phase 2e: Integration with Existing Code
+**Goal**: Make new Trusted layer usable from existing Client code
+
+**Steps**:
+1. Add compatibility functions in existing modules
+2. Create adapter functions that bridge old and new APIs
+3. Document migration path for users
+4. Add examples showing both old and new usage
+5. Ensure all existing tests pass
+
+**Changes**:
+- Modified: `Hackage.Security.Client` (add compatibility layer)
+- Modified: `Hackage.Security.Trusted` (re-export new functions)
+- No breaking changes
+
+**Testing**:
+- All existing tests must pass
+- Add tests for compatibility layer
+- Test migration examples
+
+**Estimated effort**: 3-5 days
+
+---
+
+### Phase 2 Summary
+
+**Total Estimated Effort**: 20-30 days (4-6 weeks)
+
+**Key Deliverables**:
+1. `Hackage.Security.JSON` - Enhanced with pure parsing functions
+2. `Hackage.Security.Client.Trusted.Types` - State type definitions
+3. `Hackage.Security.Client.Trusted.Verify` - Pure verification functions
+4. `Hackage.Security.Client.Trusted` - Complete update API
+5. Compatibility layer for existing code
+6. Comprehensive test suite
+
+**Dependencies Resolved**:
+- Phase 2a solves the JSON parsing context problem
+- Phase 2b creates clean state management
+- Phase 2c extracts reusable verification logic
+- Phase 2d combines everything into usable API
+- Phase 2e ensures backward compatibility
+
+**Risks and Mitigation**:
+- **Risk**: KeyEnv management complexity
+  - **Mitigation**: Phase 2a makes it explicit
+- **Risk**: Breaking existing code
+  - **Mitigation**: Phase 2e compatibility layer
+- **Risk**: Missing edge cases in verification
+  - **Mitigation**: Comprehensive property-based tests
+
+**Testing Strategy**:
+- Unit tests for each sub-phase
+- Property-based tests for security invariants
+- Integration tests with real TUF metadata
+- Regression tests for existing functionality
 
 ---
 
@@ -733,13 +986,26 @@ checkAndUpdateTimestamp client = do
 
 ## Timeline Estimate
 
-- **Phase 1** (Schema): 1-2 weeks
-- **Phase 2** (Trusted): 2-3 weeks
+- **Phase 1** (Schema): 1-2 weeks ✓ **COMPLETED**
+  - Schema layer successfully extracted
+  - All tests passing
+  - No breaking changes
+
+- **Phase 2** (Trusted): 4-6 weeks (revised from 2-3 weeks)
+  - Phase 2a (JSON Parsing): 3-5 days
+  - Phase 2b (State Types): 2-3 days
+  - Phase 2c (Verification): 5-7 days
+  - Phase 2d (Update Functions): 7-10 days
+  - Phase 2e (Integration): 3-5 days
+  - *Note: More complex than originally estimated due to deep integration with parsing and I/O*
+
 - **Phase 3** (Repository): 2-3 weeks
 - **Phase 4** (Index): 1-2 weeks
 - **Phase 5** (Client): 2-3 weeks
 - **Phase 6** (Docs): 1-2 weeks
 
-**Total**: 9-15 weeks for complete refactoring
+**Revised Total**: 11-17 weeks for complete refactoring (was 9-15 weeks)
 
 **Note**: Can be done incrementally while maintaining backward compatibility
+
+**Progress**: Phase 1 complete (1 of 6 phases)
