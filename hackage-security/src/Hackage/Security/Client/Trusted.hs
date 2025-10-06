@@ -1,17 +1,131 @@
-{- | Phase 2d: Complete Trusted Metadata API
+{- | Complete Trusted Metadata API
 
-This module combines Phase 2a (parsing), 2b (state), and 2c (verification)
-into a complete API for managing trusted TUF metadata.
+This module provides a pure, stateful API for managing trusted TUF metadata.
+It combines parsing, verification, and state management into a cohesive interface.
 
-This is the main entry point for the Trusted layer. It provides:
+= Overview
 
-- State management (TrustedMetadata)
-- Update operations (updateRoot, updateTimestamp, etc.)
-- Query operations (getTargetInfo, needsUpdate, etc.)
-- File info verification
+The Trusted layer separates TUF verification logic from I/O operations. This provides:
 
-This is Phase 2d of the layered architecture refactoring described in
-DESIGN_LAYERED.md.
+- __Pure functions__: All operations return @Either VerificationError a@
+- __Explicit state__: 'TrustedMetadata' tracks all verified metadata
+- __Type safety__: The 'Trusted' wrapper ensures metadata has been verified
+- __Clear security rules__: Each update function enforces TUF security requirements
+
+= Architecture
+
+This module is part of the layered architecture refactoring (Phase 2):
+
+- __Phase 2a__: JSON parsing utilities ('parseRootWithKeys', 'parseMetadataWithRoot')
+- __Phase 2b__: State management ('TrustedMetadata', 'newTrustedMetadata')
+- __Phase 2c__: Verification functions ('verifyRoot', 'verifyTimestamp', etc.)
+- __Phase 2d__: Update operations (this module - combines 2a+2b+2c)
+
+See @DESIGN_LAYERED.md@ for complete architecture documentation.
+
+= Quick Start
+
+== Bootstrapping
+
+Start by creating a 'TrustedMetadata' with a bootstrapped root:
+
+@
+import qualified Data.ByteString.Lazy as BS.L
+import Hackage.Security.Client.Trusted
+
+-- Load root.json from a trusted source (e.g., shipped with your app)
+bootstrapRoot :: IO (Either VerificationError TrustedMetadata)
+bootstrapRoot = do
+    rootBytes <- BS.L.readFile "trusted-root.json"
+    let layout = hackageRepoLayout
+        refTime = Just currentTime
+
+    -- Parse and verify the root
+    case parseRootWithKeys rootBytes of
+        Left err -> return $ Left (VerificationErrorDeserialization ...)
+        Right (signedRoot, _keys) ->
+            return $ newTrustedMetadata layout refTime signedRoot
+@
+
+== Updating Metadata
+
+Update metadata by downloading raw bytes and calling update functions:
+
+@
+-- Update workflow
+updateWorkflow :: TrustedMetadata -> IO (Either VerificationError TrustedMetadata)
+updateWorkflow meta0 = do
+    -- 1. Update timestamp
+    tsBytes <- downloadFile "timestamp.json"
+    let meta1 = updateTimestamp tsBytes meta0
+
+    -- 2. Update snapshot
+    ssBytes <- downloadFile "snapshot.json"
+    let meta2 = meta1 >>= updateSnapshot ssBytes
+
+    -- 3. Update targets
+    tgBytes <- downloadFile "targets.json"
+    let meta3 = meta2 >>= updateTargets (TargetPathRepo \"targets.json\") tgBytes
+
+    return meta3
+@
+
+== Querying Metadata
+
+Query the trusted state to get information about targets:
+
+@
+-- Find a package
+findPackage :: TrustedMetadata -> TargetPath -> Maybe (Trusted FileInfo)
+findPackage meta path = getTargetInfo path meta
+
+-- Check if updates are needed
+needsUpdate :: TrustedMetadata -> FileInfo -> Bool
+needsUpdate meta newSnapshotInfo = needsSnapshotUpdate newSnapshotInfo meta
+@
+
+= Migration from Existing Code
+
+The existing 'Hackage.Security.Client' module integrates verification with I/O.
+This module provides a pure alternative:
+
+__Old approach__ (verification + I/O mixed):
+@
+checkForUpdates :: Repository -> Maybe UTCTime -> IO HasUpdates
+@
+
+__New approach__ (verification separated):
+@
+-- Download (I/O)
+rawTimestamp <- downloadTimestamp repo
+
+-- Verify (pure)
+newMeta <- updateTimestamp rawTimestamp currentMeta
+@
+
+This separation enables:
+
+- Testing verification logic without I/O
+- Custom download strategies
+- Better error handling
+- Clearer security model
+
+= Security Guarantees
+
+Each update function enforces TUF security rules:
+
+- __Signature verification__: All metadata must be properly signed
+- __Version monotonicity__: Versions must increase or stay the same
+- __Expiration checks__: Metadata must not be expired (if ref time provided)
+- __File info verification__: Downloaded files must match expected hashes
+- __Root key rotation__: New roots verified with both old and new keys
+
+= Implementation Status
+
+✓ __Phase 2a-2d complete__: Full API available
+⚠ __Phase 2e in progress__: Integration with existing 'Client' module
+⏳ __Future work__: Delegated targets, mirrors, complete file info verification
+
 -}
 module Hackage.Security.Client.Trusted (
     -- * Trusted metadata state
