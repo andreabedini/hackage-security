@@ -68,6 +68,7 @@ library
                        Hackage.Security.Client.Formats
                        Hackage.Security.Client.Repository
                        Hackage.Security.Client.Repository.Cache
+                       Hackage.Security.Client.Repository.Download
                        Hackage.Security.Client.Repository.Local
                        Hackage.Security.Client.Repository.Remote
                        Hackage.Security.Client.Repository.HttpLib
