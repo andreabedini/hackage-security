@@ -30,6 +30,11 @@ module Hackage.Security.JSON (
     readJSON_Keys_NoLayout,
     readJSON_NoKeys_NoLayout,
 
+    -- ** Phase 2a: Convenience functions for parsing with explicit KeyEnv
+    parseRootWithKeys,
+    parseMetadataWithRoot,
+    parseSignedWithKeys,
+
     -- * Writing
     WriteJSON,
     runWriteJSON,
@@ -339,3 +344,67 @@ writeJSON_NoLayout fp = writeLazyByteString fp . renderJSON_NoLayout
 
 writeKeyAsId :: Some PublicKey -> JSValue
 writeKeyAsId = JSString . keyIdString . someKeyId
+
+{-------------------------------------------------------------------------------
+  Phase 2a: Convenience functions for parsing with explicit KeyEnv
+
+  These functions provide simplified interfaces for common parsing patterns,
+  particularly useful for the Trusted layer where we need to parse metadata
+  with explicit KeyEnv management.
+-------------------------------------------------------------------------------}
+
+{- | Parse Root metadata with its embedded KeyEnv
+
+Root metadata is special because it contains its own KeyEnv. This function
+parses the Root and returns both the parsed value and the KeyEnv it contains.
+
+This is useful for bootstrapping the verification process.
+-}
+parseRootWithKeys ::
+    (FromJSON ReadJSON_Keys_NoLayout a) =>
+    BS.L.ByteString ->
+    Either DeserializationError (a, KeyEnv)
+parseRootWithKeys bs = do
+    -- First, parse just to get the KeyEnv
+    case parseCanonicalJSON bs of
+        Left err -> Left (DeserializationErrorMalformed err)
+        Right val -> do
+            -- Extract the keys from the root
+            keyEnv <- runReadJSON_NoKeys_NoLayout $ do
+                signed <- fromJSField val "signed"
+                fromJSField signed "keys"
+            -- Now parse the full structure with those keys
+            parsed <- parseJSON_Keys_NoLayout keyEnv bs
+            return (parsed, keyEnv)
+
+{- | Parse metadata using KeyEnv from a Root
+
+This is a convenience function for the common pattern of parsing metadata
+(timestamp, snapshot, targets) using the keys from a trusted Root.
+
+Usage:
+> parseMetadataWithRoot rootKeys repoLayout rawTimestamp
+-}
+parseMetadataWithRoot ::
+    (FromJSON ReadJSON_Keys_Layout a) =>
+    KeyEnv ->
+    RepoLayout ->
+    BS.L.ByteString ->
+    Either DeserializationError a
+parseMetadataWithRoot = parseJSON_Keys_Layout
+
+{- | Parse any signed metadata with explicit KeyEnv
+
+This is the most general parsing function. It takes an explicit KeyEnv
+and RepoLayout and parses the metadata.
+
+This is useful when you have the keys from somewhere else (e.g., a parent
+delegation) and want to parse metadata.
+-}
+parseSignedWithKeys ::
+    (FromJSON ReadJSON_Keys_Layout a) =>
+    KeyEnv ->
+    RepoLayout ->
+    BS.L.ByteString ->
+    Either DeserializationError a
+parseSignedWithKeys = parseJSON_Keys_Layout
