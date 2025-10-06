@@ -19,8 +19,10 @@ module Hackage.Security.Client.Trusted (
     newTrustedMetadata,
 
     -- * Update operations
-    -- | These functions parse raw bytes, verify them, and update the
-    -- trusted metadata state
+
+    {- | These functions parse raw bytes, verify them, and update the
+    trusted metadata state
+    -}
     updateRoot,
     updateTimestamp,
     updateSnapshot,
@@ -40,6 +42,7 @@ module Hackage.Security.Client.Trusted (
     verifyFileInfo,
 
     -- * Re-exports from Hackage.Security.Trusted
+
     -- | For backward compatibility and convenience
     module Hackage.Security.Trusted,
 ) where
