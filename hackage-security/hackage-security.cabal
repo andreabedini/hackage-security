@@ -84,6 +84,7 @@ library
                        Hackage.Security.Util.Some
                        Text.JSON.Canonical
   other-modules:       Hackage.Security.Client.Trusted.Types
+                       Hackage.Security.Client.Trusted.Verify
                        Hackage.Security.Key
                        Hackage.Security.Trusted.TCB
                        Hackage.Security.TUF
