@@ -31,15 +31,12 @@ module Hackage.Security.Client.Trusted.Types (
 
 import Data.Map (Map)
 import qualified Data.Map as Map
+import Data.Maybe (catMaybes)
 import Data.Time (UTCTime)
-import GHC.StaticPtr
 import Prelude
 
-import Hackage.Security.JSON
 import Hackage.Security.Key.Env (KeyEnv)
-import Hackage.Security.TUF.FileMap (TargetPath (..))
 import Hackage.Security.TUF.Layout.Repo (RepoLayout (..))
-import Hackage.Security.TUF.Paths (RepoPath)
 import Hackage.Security.TUF.Schema
 import Hackage.Security.Trusted
 import Hackage.Security.Trusted.TCB (Trusted (DeclareTrusted))
@@ -60,23 +57,25 @@ Invariants:
 - All Trusted values have been verified with proper signatures
 -}
 data TrustedMetadata = TrustedMetadata
-    { -- | Trusted root metadata (always present)
-      trustedRoot :: Trusted Root
-    , -- | Trusted timestamp (may be absent initially)
-      trustedTimestamp :: Maybe (Trusted Timestamp)
-    , -- | Trusted snapshot (may be absent initially)
-      trustedSnapshot :: Maybe (Trusted Snapshot)
-    , -- | Trusted targets files (indexed by role name)
-      --
-      -- The top-level targets.json is stored under an empty key
-      -- Delegated targets are stored with their delegation path
-      trustedTargets :: Map TargetPath (Trusted Targets)
-    , -- | Reference time for expiration checks
-      --
-      -- When Nothing, expiration checks are skipped (use with caution!)
-      trustedRefTime :: Maybe UTCTime
-    , -- | Repository layout for path resolution
-      trustedRepoLayout :: RepoLayout
+    { trustedRoot :: Trusted Root
+    -- ^ Trusted root metadata (always present)
+    , trustedTimestamp :: Maybe (Trusted Timestamp)
+    -- ^ Trusted timestamp (may be absent initially)
+    , trustedSnapshot :: Maybe (Trusted Snapshot)
+    -- ^ Trusted snapshot (may be absent initially)
+    , trustedTargets :: Map TargetPath (Trusted Targets)
+    {- ^ Trusted targets files (indexed by role name)
+
+    The top-level targets.json is stored under an empty key
+    Delegated targets are stored with their delegation path
+    -}
+    , trustedRefTime :: Maybe UTCTime
+    {- ^ Reference time for expiration checks
+
+    When Nothing, expiration checks are skipped (use with caution!)
+    -}
+    , trustedRepoLayout :: RepoLayout
+    -- ^ Repository layout for path resolution
     }
 
 {-------------------------------------------------------------------------------
@@ -115,12 +114,13 @@ newTrustedMetadata repoLayout mRefTime signedRoot = do
         targetPath = TargetPathRepo (repoLayoutRoot repoLayout)
 
     -- Verify the root is properly self-signed
-    verifiedRoot <- verifyRole'
-        (DeclareTrusted roleSpec)
-        targetPath
-        Nothing  -- No previous version when bootstrapping
-        mRefTime
-        signedRoot
+    verifiedRoot <-
+        verifyRole'
+            (DeclareTrusted roleSpec)
+            targetPath
+            Nothing -- No previous version when bootstrapping
+            mRefTime
+            signedRoot
 
     return
         TrustedMetadata
@@ -158,7 +158,7 @@ getTargetInfo targetPath trustedMeta =
         targets ->
             -- Try each targets file
             let results = [targetsLookup targetPath (trusted t) | t <- targets]
-             in case [info | Just info <- results] of
+             in case catMaybes results of
                     (info : _) -> Just (DeclareTrusted info)
                     [] -> Nothing
 
@@ -195,7 +195,7 @@ needsSnapshotUpdate ::
     Bool
 needsSnapshotUpdate newSnapshotInfo trustedMeta =
     case trustedTimestamp trustedMeta of
-        Nothing -> True  -- No timestamp yet, need to update
+        Nothing -> True -- No timestamp yet, need to update
         Just timestamp ->
             let currentSnapshotInfo = timestampInfoSnapshot (trusted timestamp)
              in not (knownFileInfoEqual newSnapshotInfo currentSnapshotInfo)
