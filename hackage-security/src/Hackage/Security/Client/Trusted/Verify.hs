@@ -29,21 +29,18 @@ module Hackage.Security.Client.Trusted.Verify (
 ) where
 
 import qualified Data.ByteString.Lazy as BS.L
-import Data.Map (Map)
 import qualified Data.Map as Map
 import Data.Time (UTCTime)
-import GHC.StaticPtr
 import Prelude
 
 import Hackage.Security.Client.Trusted.Types
 import Hackage.Security.JSON
 import Hackage.Security.Key.Env (KeyEnv)
-import Hackage.Security.TUF.FileMap (TargetPath (..))
 import Hackage.Security.TUF.Layout.Repo (RepoLayout (..))
 import Hackage.Security.TUF.Schema
-import Hackage.Security.Util.Path (fragment, rootPath)
 import Hackage.Security.Trusted
-import Hackage.Security.Trusted.TCB (SignaturesVerified, Trusted (DeclareTrusted), verifyRole')
+import Hackage.Security.Trusted.TCB (Trusted (DeclareTrusted))
+import Hackage.Security.Util.Path (fragment, rootPath)
 
 {-------------------------------------------------------------------------------
   High-level verification functions
@@ -211,8 +208,8 @@ verifyTargets targetPath rawTargets trustedMeta = do
         mRefTime = trustedRefTime trustedMeta
         rootKeys = extractRootKeys root
         -- Get previous version if we've already verified this targets file
-        mPrevVersion = fmap (targetsVersion . trusted) $
-            Map.lookup targetPath (getCurrentTargets trustedMeta)
+        mPrevVersion =
+            targetsVersion . trusted <$> Map.lookup targetPath (getCurrentTargets trustedMeta)
 
     -- Parse the targets using the root's keys
     -- Note: For simplicity, we use NoLayout parsing here
