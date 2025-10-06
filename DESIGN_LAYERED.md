@@ -747,24 +747,243 @@ module Hackage.Security.Client.Trusted (
 ### Phase 3: Simplify Repository Layer
 **Goal**: Repository only downloads, doesn't verify
 
+**Challenge**: Phase 3 involves removing verification from the Repository layer and simplifying it to focus solely on download/cache operations. This requires careful refactoring as the Verify monad is deeply embedded in the current implementation.
+
+**Overall Strategy**: Rather than immediately removing verification, we'll add a simplified parallel API that Phase 2's Trusted layer can use, then document migration path.
+
+#### Phase 3a: Analyze Current Repository Dependencies
+**Goal**: Understand what needs to change and what can stay
+
 **Steps**:
-1. Remove verification from `Repository`
-2. Simplify `RemoteFile` types
-3. Add `Limits` configuration type
-4. Add streaming support
-5. Clean up cache operations
-6. Remove `Verify` monad (replaced by simpler IO)
+1. Map all current Repository operations and their dependencies
+2. Identify which operations use the Verify monad
+3. Document what verification logic is in Repository (should be minimal)
+4. Understand RemoteFile types and their Trusted FileInfo parameters
+5. Identify cache operations and their dependencies
+
+**Deliverables**:
+- Dependency diagram of Repository layer
+- List of operations that need refactoring
+- List of operations that can stay as-is
+
+**Estimated effort**: 1-2 days
+
+---
+
+#### Phase 3b: Create Simplified Download Types
+**Goal**: Define pure download types without verification
+
+**Steps**:
+1. Create new file type descriptors without Trusted wrappers
+2. Define `DownloadRequest` type for simple downloads
+3. Define `CacheKey` type for cache identification
+4. Create `Limits` configuration type
+5. Keep these types in a new sub-module for clarity
+
+**Key Types**:
+```haskell
+module Hackage.Security.Client.Repository.Download where
+
+-- Download request (no verification info embedded)
+data DownloadRequest = DownloadRequest {
+    downloadPath :: RepoPath
+  , downloadFormat :: Format
+  , downloadMaxSize :: Maybe Int64
+  , downloadDescription :: String  -- For error messages
+  }
+
+-- Cache identification
+data CacheKey =
+    CachedRoot
+  | CachedTimestamp
+  | CachedSnapshot
+  | CachedTargets TargetPath
+  | CachedIndex
+
+-- Size limits
+data Limits = Limits {
+    maxRootSize :: Int64
+  , maxTimestampSize :: Int64
+  , maxSnapshotSize :: Int64
+  , maxTargetsSize :: Int64
+  }
+
+defaultLimits :: Limits
+```
 
 **Changes**:
-- Modified: `Hackage.Security.Client.Repository`
-- Breaking: Repository interface changes
-- But old API can wrap new interface
+- New module: `Hackage.Security.Client.Repository.Download`
+- Pure data types only
+- No dependencies on Verify monad or Trusted types
 
 **Testing**:
-- Test download operations
-- Test caching
-- Test mirrors
+- Test type construction
+- Test serialization if needed
+
+**Estimated effort**: 2-3 days
+
+---
+
+#### Phase 3c: Add Simple Download Functions
+**Goal**: Implement basic download operations without verification
+
+**Steps**:
+1. Add `downloadFile :: Repository -> DownloadRequest -> IO ByteString`
+2. Add `downloadToFile :: Repository -> DownloadRequest -> Path Absolute -> IO ()`
+3. Add `streamFile :: Repository -> DownloadRequest -> IO Handle`
+4. These work alongside existing operations (don't replace yet)
+5. Use existing HTTP/transport infrastructure
+
+**Key Functions**:
+```haskell
+module Hackage.Security.Client.Repository.Simple where
+
+-- Simple download (no verification, just fetch bytes)
+downloadFile :: Repository -> DownloadRequest -> IO ByteString
+
+-- Download to specific file path
+downloadToFile :: Repository -> DownloadRequest -> Path Absolute -> IO ()
+
+-- Streaming download
+streamFile :: Repository -> DownloadRequest -> IO Handle
+
+-- Try cache first, then remote
+downloadWithCache :: Repository -> CacheKey -> DownloadRequest -> IO ByteString
+```
+
+**Changes**:
+- New module: `Hackage.Security.Client.Repository.Simple`
+- Add alongside existing Repository functions
+- No breaking changes to existing API
+- Use existing HttpLib, transport layer
+
+**Testing**:
+- Test download from remote
+- Test size limits
 - Test error handling
+- Test with mock repository
+
+**Estimated effort**: 3-5 days
+
+---
+
+#### Phase 3d: Simplify Cache Operations
+**Goal**: Make cache operations work with CacheKey instead of RemoteFile
+
+**Steps**:
+1. Add `getCached :: Repository -> CacheKey -> IO (Maybe ByteString)`
+2. Add `setCached :: Repository -> CacheKey -> ByteString -> IO ()`
+3. Add `clearCache :: Repository -> IO ()`
+4. Add `clearCacheKey :: Repository -> CacheKey -> IO ()`
+5. Keep existing cache operations for backward compatibility
+
+**Key Functions**:
+```haskell
+module Hackage.Security.Client.Repository.Cache where
+
+-- Simple cache operations
+getCached :: Repository -> CacheKey -> IO (Maybe ByteString)
+setCached :: Repository -> CacheKey -> ByteString -> IO ()
+clearCache :: Repository -> IO ()
+clearCacheKey :: Repository -> CacheKey -> IO ()
+
+-- Cache paths
+cacheKeyPath :: CacheLayout -> CacheKey -> Path Absolute
+```
+
+**Changes**:
+- New module: `Hackage.Security.Client.Repository.Cache`
+- Or add to existing Cache module
+- Work alongside existing cache operations
+
+**Testing**:
+- Test cache read/write
+- Test cache clearing
+- Test cache paths
+
+**Estimated effort**: 2-3 days
+
+---
+
+#### Phase 3e: Integration and Documentation
+**Goal**: Document how Phase 2 Trusted layer uses simplified Repository
+
+**Steps**:
+1. Add examples showing Trusted + Simple Repository usage
+2. Document migration from old Repository API
+3. Show how to use downloadFile + updateTimestamp together
+4. Add performance comparison notes
+5. Document that old API still works (no breaking changes)
+
+**Examples**:
+```haskell
+-- Old way (verification integrated)
+checkForUpdates :: Repository -> Maybe UTCTime -> IO HasUpdates
+
+-- New way (separated)
+updateWorkflow :: Repository -> TrustedMetadata -> IO TrustedMetadata
+updateWorkflow repo meta = do
+    -- Download (Repository layer - no verification)
+    rawTS <- downloadFile repo timestampRequest
+
+    -- Verify (Trusted layer - pure)
+    case updateTimestamp rawTS meta of
+        Left err -> throwIO err
+        Right meta' -> return meta'
+```
+
+**Changes**:
+- Enhanced documentation in Repository modules
+- Usage examples in module headers
+- Migration guide
+
+**Testing**:
+- Verify examples compile
+- Test integrated workflow
+- All existing tests still pass
+
+**Estimated effort**: 2-3 days
+
+---
+
+### Phase 3 Summary
+
+**Total Estimated Effort**: 10-16 days (2-3 weeks)
+
+**Key Deliverables**:
+1. `Hackage.Security.Client.Repository.Download` - Pure download types
+2. `Hackage.Security.Client.Repository.Simple` - Simple download functions
+3. `Hackage.Security.Client.Repository.Cache` - Simplified cache operations
+4. Comprehensive integration documentation
+5. Migration guide
+
+**Non-Breaking Approach**:
+- Add new simplified API alongside existing API
+- Existing code continues to work
+- New code can use simplified API
+- No need to refactor everything at once
+
+**Benefits**:
+- Repository layer focuses on download/cache only
+- Phase 2 Trusted layer can use simplified downloads
+- Easier to test download logic separately
+- Can add new repository backends easily
+- Streaming support becomes simpler
+
+**Future Work** (not in Phase 3):
+- Remove Verify monad entirely (would be breaking)
+- Remove old Repository API (would be breaking)
+- Migrate existing Client code to use new API (Phase 5)
+
+**Risks and Mitigation**:
+- **Risk**: Duplication between old and new API
+  - **Mitigation**: New API is small, focused set of functions
+- **Risk**: Confusion about which API to use
+  - **Mitigation**: Clear documentation and examples
+- **Risk**: Testing both APIs
+  - **Mitigation**: New API reuses existing infrastructure
+
+---
 
 ---
 
@@ -991,15 +1210,22 @@ module Hackage.Security.Client.Trusted (
   - All tests passing
   - No breaking changes
 
-- **Phase 2** (Trusted): 4-6 weeks (revised from 2-3 weeks)
-  - Phase 2a (JSON Parsing): 3-5 days
-  - Phase 2b (State Types): 2-3 days
-  - Phase 2c (Verification): 5-7 days
-  - Phase 2d (Update Functions): 7-10 days
-  - Phase 2e (Integration): 3-5 days
-  - *Note: More complex than originally estimated due to deep integration with parsing and I/O*
+- **Phase 2** (Trusted): 4-6 weeks (revised from 2-3 weeks) ✓ **COMPLETED**
+  - Phase 2a (JSON Parsing): 3-5 days ✓
+  - Phase 2b (State Types): 2-3 days ✓
+  - Phase 2c (Verification): 5-7 days ✓
+  - Phase 2d (Update Functions): 7-10 days ✓
+  - Phase 2e (Integration): 3-5 days ✓
+  - Complete Trusted API with ~880 lines of new code
+  - All tests passing, zero breaking changes
 
 - **Phase 3** (Repository): 2-3 weeks
+  - Phase 3a (Analyze Dependencies): 1-2 days
+  - Phase 3b (Download Types): 2-3 days
+  - Phase 3c (Download Functions): 3-5 days
+  - Phase 3d (Cache Operations): 2-3 days
+  - Phase 3e (Integration & Docs): 2-3 days
+  - Non-breaking approach: new API alongside existing
 - **Phase 4** (Index): 1-2 weeks
 - **Phase 5** (Client): 2-3 weeks
 - **Phase 6** (Docs): 1-2 weeks
@@ -1008,4 +1234,4 @@ module Hackage.Security.Client.Trusted (
 
 **Note**: Can be done incrementally while maintaining backward compatibility
 
-**Progress**: Phase 1 complete (1 of 6 phases)
+**Progress**: Phase 1 and Phase 2 complete (2 of 6 phases)
