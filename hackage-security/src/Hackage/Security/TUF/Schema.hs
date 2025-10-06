@@ -90,6 +90,7 @@ module Hackage.Security.TUF.Schema (
 
     -- ** FileInfo accessors
     fileInfoSHA256,
+    knownFileInfoEqual,
 
     -- ** FileMap accessors
     emptyFileMap,
