@@ -77,6 +77,7 @@ library
                        Hackage.Security.Server
                        Hackage.Security.Trusted
                        Hackage.Security.TUF.FileMap
+                       Hackage.Security.TUF.Schema
                        Hackage.Security.Util.Checked
                        Hackage.Security.Util.Path
                        Hackage.Security.Util.Pretty
